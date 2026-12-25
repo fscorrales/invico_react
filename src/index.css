@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Estilos base de la app (Paleta Oscura SLAVE) */
+body {
+  @apply m-0 bg-slave-bg font-sans text-slave-text antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Scrollbars oscuras (estética GitHub Dark) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: #0d1117;
+}
+::-webkit-scrollbar-thumb {
+  background: #30363d;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a855f7;
+}
+
+/*
+ * Fase 2/3: acá se agregarán los overrides de AG Grid Community
+ * para el dark mode (#0d1117 / #161b22 / #30363d / acento #a855f7).
+ */
