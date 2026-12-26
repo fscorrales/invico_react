@@ -28,6 +28,47 @@ body {
 }
 
 /*
- * Fase 2/3: acá se agregarán los overrides de AG Grid Community
- * para el dark mode (#0d1117 / #161b22 / #30363d / acento #a855f7).
+ * Fase 2: tema oscuro SLAVE para AG Grid Community (ag-theme-quartz).
+ * Paleta: fondo #0d1117 · superficie #161b22 · bordes #30363d · acento #a855f7.
  */
+.slave-grid {
+  --ag-font-family: 'Inter', system-ui, sans-serif;
+  --ag-font-size: 13px;
+  --ag-background-color: #0d1117;
+  --ag-foreground-color: #f0f6fc;
+  --ag-header-background-color: #161b22;
+  --ag-header-foreground-color: #f0f6fc;
+  --ag-odd-row-background-color: #0d1117;
+  --ag-row-hover-color: rgba(168, 85, 247, 0.1);
+  --ag-selected-row-background-color: rgba(168, 85, 247, 0.16);
+  --ag-border-color: #30363d;
+  --ag-secondary-border-color: #30363d;
+  --ag-header-column-separator-display: block;
+  --ag-footer-background-color: #161b22;
+  --ag-panel-background-color: #161b22;
+  --ag-input-focus-border-color: #a855f7;
+  --ag-checkbox-checked-color: #a855f7;
+  --ag-checkbox-unchecked-color: #30363d;
+  --ag-range-selection-border-color: #a855f7;
+  --ag-color-scheme: dark;
+}
+
+.slave-grid .ag-pagination-bar {
+  background: #161b22;
+  border-top: 1px solid #30363d;
+}
+
+.slave-grid .ag-cell {
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+/* Celdas monoespaciadas (CUITs, códigos, importes) */
+.slave-grid .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+@keyframes slave-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

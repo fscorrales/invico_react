@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  LogOut,
 } from 'lucide-react'
 
 const SLAVE_SUBMENU = [
@@ -35,7 +36,7 @@ function ComingSoonBadge() {
   )
 }
 
-export default function Sidebar({ collapsed, onToggle, activeView, onNavigate }) {
+export default function Sidebar({ collapsed, onToggle, activeView, onNavigate, onLogout }) {
   const [slaveOpen, setSlaveOpen] = useState(true)
 
   const handleSlaveClick = () => {
@@ -208,12 +209,34 @@ export default function Sidebar({ collapsed, onToggle, activeView, onNavigate })
         {renderDisabledItem(icaroItem)}
       </nav>
 
-      {/* Footer */}
-      {!collapsed && (
-        <div className="shrink-0 border-t border-slave-border px-4 py-3">
-          <p className="text-[11px] text-slave-text/40">Suite INVICO · Fase 1</p>
-        </div>
-      )}
+      {/* Footer: info + cerrar sesión */}
+      <div className="shrink-0 border-t border-slave-border p-2">
+        {!collapsed && (
+          <p className="px-3 pb-2 pt-1 text-[11px] text-slave-text/40">Suite INVICO · Fase 1</p>
+        )}
+        {collapsed ? (
+          <CollapsedTooltip label="Cerrar sesión">
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="flex h-10 w-10 items-center justify-center rounded-md text-slave-error/80 transition-colors hover:bg-slave-error/10 hover:text-slave-error"
+            >
+              <LogOut size={18} />
+            </button>
+          </CollapsedTooltip>
+        ) : (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-slave-error/80 transition-colors hover:bg-slave-error/10 hover:text-slave-error"
+          >
+            <LogOut size={18} className="shrink-0" />
+            <span className="truncate">Cerrar sesión</span>
+          </button>
+        )}
+      </div>
     </aside>
   )
 }

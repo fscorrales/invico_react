@@ -5,7 +5,7 @@ import Sidebar from '../components/Sidebar.jsx'
  * Layout principal: sidebar colapsable a la izquierda + área de contenido.
  * `activeView` y `onNavigate` se elevan a App.jsx para el estado de navegación.
  */
-function MainLayout({ activeView, onNavigate, children }) {
+function MainLayout({ activeView, onNavigate, onLogout, children }) {
   const [collapsed, setCollapsed] = useState(false)
 
   const handleToggle = () => {
@@ -19,6 +19,7 @@ function MainLayout({ activeView, onNavigate, children }) {
         onToggle={handleToggle}
         activeView={activeView}
         onNavigate={onNavigate}
+        onLogout={onLogout}
       />
       <main className="min-w-0 flex-1 p-6 lg:p-8">{children}</main>
     </div>
