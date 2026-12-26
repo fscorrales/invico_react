@@ -1,11 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 import { AgGridReact } from 'ag-grid-react'
-import { AllCommunityModule, ModuleRegistry } from 'ag-grid-community'
-import 'ag-grid-community/styles/ag-grid.css'
-import 'ag-grid-community/styles/ag-theme-quartz.css'
+import { AllCommunityModule, ModuleRegistry, themeQuartz } from 'ag-grid-community'
 import { Search, Download, Columns3, ChevronDown } from 'lucide-react'
 
 ModuleRegistry.registerModules([AllCommunityModule])
+
+/**
+ * Tema oscuro SLAVE con la Theming API de AG Grid v33+ (instalado: v37).
+ * Paleta: fondo #0d1117 · headers/controles #161b22 · bordes #30363d ·
+ * texto #f0f6fc · acento/selección/foco #a855f7 · tipografía Inter.
+ */
+const SLAVE_THEME = themeQuartz.withParams({
+  // Fondo de celdas
+  backgroundColor: '#0d1117',
+  // Texto principal (foreground = base; textColor es alias en quartz)
+  foregroundColor: '#f0f6fc',
+  textColor: '#f0f6fc',
+  // Fondo de headers, paneles y controles (chrome = headers/controles)
+  chromeBackgroundColor: '#161b22',
+  headerBackgroundColor: '#161b22',
+  headerTextColor: '#f0f6fc',
+  menuBackgroundColor: '#161b22',
+  // Bordes
+  borderColor: '#30363d',
+  // Acento / selección / foco (el foco de quartz deriva de accentColor)
+  accentColor: '#a855f7',
+  rowHoverColor: 'rgba(168, 85, 247, 0.12)',
+  selectedRowBackgroundColor: 'rgba(168, 85, 247, 0.25)',
+  // Tipografía
+  fontFamily: ['Inter', 'system-ui', 'sans-serif'],
+})
 
 /** Requisitos base de las grillas (Plan_Maestro §5): orden, filtros, redimensión. */
 const DEFAULT_COLUMN_DEF = {
@@ -178,12 +202,13 @@ export default function DataTable({
         </button>
       </div>
 
-      {/* Grilla AG Grid Community — tema oscuro SLAVE */}
+      {/* Grilla AG Grid Community — tema oscuro SLAVE (Theming API) */}
       <div
-        className="ag-theme-quartz slave-grid w-full overflow-hidden rounded-lg border border-slave-border"
+        className="slave-grid w-full overflow-hidden rounded-lg border border-slave-border"
         style={{ height }}
       >
         <AgGridReact
+          theme={SLAVE_THEME}
           rowData={rowData}
           columnDefs={columnDefs}
           defaultColDef={DEFAULT_COLUMN_DEF}
