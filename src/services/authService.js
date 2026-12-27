@@ -13,8 +13,8 @@ import axios from 'axios'
  */
 export const LOGIN_ENDPOINT = '/auth/login'
 
-/** Clave del token de acceso en localStorage. */
-export const TOKEN_STORAGE_KEY = 'slave_token'
+/** Clave del token de acceso en sessionStorage. */
+export const TOKEN_STORAGE_KEY = 'zeus_token'
 
 /** Nombre del evento de Browser disparado cuando la sesión queda inválida (401). */
 export const SESSION_EXPIRED_EVENT = 'slave:session-expired'
@@ -23,7 +23,7 @@ export const SESSION_EXPIRED_EVENT = 'slave:session-expired'
  * @returns {string|null} token guardado o null si no hay sesión
  */
 export function getToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY)
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY)
 }
 
 /**
@@ -39,7 +39,7 @@ export function isAuthenticated() {
  */
 export function logout() {
   const hadToken = Boolean(getToken())
-  localStorage.removeItem(TOKEN_STORAGE_KEY)
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY)
   return hadToken
 }
 
@@ -97,7 +97,7 @@ function buildLoginErrorMessage(error) {
 }
 
 /**
- * POST /auth/login — Autentica al usuario y guarda el token en localStorage.
+ * POST /auth/login — Autentica al usuario y guarda el token en sessionStorage.
  * @param {string} username usuario o email
  * @param {string} password contraseña en texto plano
  * @returns {Promise<string>} el token guardado
@@ -125,7 +125,7 @@ export async function login(username, password) {
       )
     }
 
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
     return token
   } catch (error) {
     // Propagación de errores (AGENTS.md §3): sin catches vacíos.
