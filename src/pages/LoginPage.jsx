@@ -1,5 +1,5 @@
+import { AlertTriangle, Loader2, Lock, LogIn, User } from 'lucide-react'
 import { useState } from 'react'
-import { LogIn, User, Lock, AlertTriangle, Loader2 } from 'lucide-react'
 import { login } from '../services/authService.js'
 
 /**
@@ -39,10 +39,10 @@ function LoginPage({ onSuccess }) {
         {/* Encabezado */}
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slave-accent text-xl font-bold text-white">
-            S
+            Z
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-slave-text">SLAVE Web</h1>
+            <h1 className="text-xl font-semibold text-slave-text">ZEUS Web</h1>
             <p className="mt-1 text-sm text-slave-text/60">
               Suite INVICO · Iniciá sesión para continuar
             </p>

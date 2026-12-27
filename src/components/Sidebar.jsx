@@ -1,15 +1,15 @@
-import { useState } from 'react'
 import {
-  LayoutDashboard,
   Briefcase,
-  Users,
-  FileText,
-  Rocket,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronDown,
+  FileText,
+  LayoutDashboard,
   LogOut,
+  Rocket,
+  Users,
 } from 'lucide-react'
+import { useState } from 'react'
 
 const SLAVE_SUBMENU = [
   { id: 'factureros', label: 'Padrón de Factureros', icon: Users },
@@ -105,10 +105,10 @@ export default function Sidebar({ collapsed, onToggle, activeView, onNavigate, o
         {!collapsed && (
           <div className="flex items-center gap-2 overflow-hidden">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slave-accent text-sm font-bold text-white">
-              S
+              Z
             </div>
             <span className="truncate text-sm font-semibold tracking-widest text-slave-text">
-              SLAVE
+              ZEUS
             </span>
           </div>
         )}
