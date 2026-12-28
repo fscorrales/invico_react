@@ -137,12 +137,28 @@ export async function getFactureros() {
 }
 
 /**
- * GET /slave/honorarios — Carga presupuestaria de honorarios.
- * `limit: 0` = traer TODOS los registros (por defecto la API devuelve solo 100).
- * @param {number} [ejercicio] Ejercicio a filtrar — se envía como NÚMERO (int);
- *   el OpenAPI lo declara `string`, pero en query string viajan igual
- *   (`?ejercicio=2026`). Si la API devuelve vacío, la vista hace fallback
- *   sin el parámetro y filtra en cliente.
+ * GET /slave/honorarios/agregados — Vista agregada de SLAVE:
+ * filas por carátula de comprobante (ejercicio, mes, fecha, nro_comprobante,
+ * tipo, cta_cte) + actividad/partida, con importes y retenciones sumados y
+ * `lineas` (cantidad de documentos del grupo). Alimenta la grilla principal
+ * y los paneles de detalle (actividades/partidas y retenciones).
+ * `limit: 0` = traer TODOS los registros (el default de la API es 100).
+ * @param {number} [ejercicio] Ejercicio — se envía como NÚMERO (int);
+ *   si la API devuelve vacío, la vista hace fallback sin el parámetro.
+ * @returns {Promise<Array<Object>>} filas de tipo HonorariosAgregado
+ */
+export async function getHonorariosAgregados(ejercicio) {
+  const params = { limit: 0 }
+  if (ejercicio !== undefined && ejercicio !== null) {
+    params.ejercicio = ejercicio // int
+  }
+  return request({ method: 'GET', url: '/slave/honorarios/agregados', params })
+}
+
+/**
+ * GET /slave/honorarios — Carga detallada de honorarios (una fila por
+ * documento, incluye cuit/nombre_complete). `limit: 0` = TODOS los registros.
+ * @param {number} [ejercicio] Ejercicio a filtrar — se envía como NÚMERO (int).
  * @returns {Promise<import('../models/slaveConstants.js').HonorarioReport[]>}
  */
 export async function getHonorarios(ejercicio) {

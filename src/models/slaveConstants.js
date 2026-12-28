@@ -108,6 +108,19 @@ export const HONORARIO_MONETARY_FIELDS = Object.freeze([
   'embargo',
 ])
 
+/** Solo las retenciones (sin importe_bruto) — panel "retenciones por tipo". */
+export const RETENCION_FIELDS = Object.freeze([
+  'iibb',
+  'lp',
+  'sellos',
+  'seguro',
+  'otras_retenciones',
+  'anticipo',
+  'descuento',
+  'mutual',
+  'embargo',
+])
+
 /** Etiquetas legibles de los campos de HonorarioReport (grillas, CSV, formularios). */
 export const HONORARIO_FIELD_LABELS = Object.freeze({
   ejercicio: 'Ejercicio',
@@ -130,4 +143,5 @@ export const HONORARIO_FIELD_LABELS = Object.freeze({
   mutual: 'Mutual',
   embargo: 'Embargo',
   updated_at: 'Actualizado',
+  lineas: 'Líneas',
 })

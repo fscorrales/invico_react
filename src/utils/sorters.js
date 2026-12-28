@@ -4,8 +4,7 @@
  * Módulo puro — sin React ni llamadas HTTP.
  *
  * Nota: la API solo soporta `sortBy` de UNA columna, por lo que el orden
- * múltiple (ejercicio/fecha/comprobante, nombre/actividad/partida) se aplica
- * acá sobre el listado completo que llega con `limit=0`.
+ * múltiple se aplica acá sobre el listado completo que llega con `limit=0`.
  */
 
 /** pandas: los valores NaN/na van al final (na_position='last') en ambos sentidos. */
@@ -57,6 +56,7 @@ export function sortFactureros(rows) {
 /**
  * Honorarios ordenados como el desktop:
  * `df.sort_values(["ejercicio", "fecha", "nro_comprobante"], ascending=[False, False, True])`
+ * (+ tie-breakers `actividad`/`partida` asc para agrupar la carátula).
  * @param {import('../models/slaveConstants.js').HonorarioReport[]} rows
  * @returns {Array} nuevo arreglo ordenado (sin mutar el original)
  */
@@ -70,6 +70,14 @@ export function sortHonorarios(rows) {
     const byFecha = compareFechaDesc(a.fecha, b.fecha)
     if (byFecha !== 0) return byFecha
 
-    return compareNullableLast(a.nro_comprobante, b.nro_comprobante, compareTextAsc)
+    const byNro = compareNullableLast(a.nro_comprobante, b.nro_comprobante, compareTextAsc)
+    if (byNro !== 0) return byNro
+
+    // Tie-breakers: dejan juntas las filas de la misma carátula y en orden
+    // actividad/partida (igual que el panel de detalle del desktop)
+    return (
+      compareNullableLast(a.actividad, b.actividad, compareTextAsc) ||
+      compareNullableLast(a.partida, b.partida, compareTextAsc)
+    )
   })
 }

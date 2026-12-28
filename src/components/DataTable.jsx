@@ -60,6 +60,8 @@ export default function DataTable({
   height = '560px',
   fileName = 'export.csv',
   emptyMessage = 'Sin registros para mostrar.',
+  rowSelection = null,
+  onSelectionChanged = null,
 }) {
   const gridApiRef = useRef(null)
   const columnMenuRef = useRef(null)
@@ -116,6 +118,29 @@ export default function DataTable({
     if (!api) return
     api.exportDataAsCsv({ fileName })
   }
+
+  // Notifica a la página las filas seleccionadas (paneles de detalle)
+  const handleSelectionChanged = (params) => {
+    onSelectionChanged?.(params.api.getSelectedRows())
+  }
+
+  // Al desplazarse por la tabla (flechas o click) se sincroniza la selección
+  // con la fila enfocada — replica el comportamiento del SLAVE desktop.
+  const handleCellFocused = (params) => {
+    if (params.node) params.node.setSelected(true)
+  }
+
+  // Al cargar datos se selecciona la primera fila (como en la imagen de SLAVE)
+  useEffect(() => {
+    if (!rowSelection) return
+    const api = gridApiRef.current
+    if (!api) return
+    let firstNode = null
+    api.forEachNode((node) => {
+      if (firstNode === null) firstNode = node
+    })
+    firstNode?.setSelected(true)
+  }, [rowData, rowSelection, gridReady])
 
   const noRowsTemplate = `
     <div style="display:flex;flex-direction:column;align-items:center;gap:8px;color:#f0f6fc;font-family:Inter,sans-serif;">
@@ -221,6 +246,9 @@ export default function DataTable({
           overlayLoadingTemplate={LOADING_TEMPLATE}
           overlayNoRowsTemplate={noRowsTemplate}
           onGridReady={handleGridReady}
+          rowSelection={rowSelection ?? undefined}
+          onSelectionChanged={onSelectionChanged ? handleSelectionChanged : undefined}
+          onCellFocused={rowSelection ? handleCellFocused : undefined}
         />
       </div>
     </div>

@@ -1,129 +1,121 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { FileText, AlertTriangle, RefreshCw } from 'lucide-react'
-import { getHonorarios } from '../services/apiSlave.js'
+import { FileText, AlertTriangle, RefreshCw, Layers } from 'lucide-react'
+import { getHonorariosAgregados } from '../services/apiSlave.js'
 import { sortHonorarios } from '../utils/sorters.js'
 import { dedupeRows } from '../utils/collections.js'
 import DataTable from '../components/DataTable.jsx'
+import ExerciseFilter from '../components/ExerciseFilter.jsx'
+import SummaryTable from '../components/SummaryTable.jsx'
 import {
   HONORARIO_FIELD_LABELS,
-  HONORARIO_MONETARY_FIELDS,
+  RETENCION_FIELDS,
   mapTipo,
 } from '../models/slaveConstants.js'
-import { formatARS, formatCuit, formatDate, formatDateTime } from '../utils/formatters.js'
+import { formatARS, formatDate } from '../utils/formatters.js'
+
+/** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso). */
+const YEAR_OPTIONS = Array.from({ length: 10 }, (_, index) => new Date().getFullYear() - index)
 
 /**
- * Columnas de HonorarioReport:
- * - `tipo` se traduce con TIPO_MAP (mapTipo).
- * - Importes y retenciones se formatean como moneda ARS.
- * - CUIT/partidas/comprobante con fuente JetBrains Mono.
+ * Columnas de la grilla principal — filas agregadas `HonorariosAgregado`
+ * (carátula + actividad/partida, importes y retenciones sumados, `lineas`).
  */
-const buildColumnDefs = () => {
-  const textColumns = [
-    { field: 'ejercicio', headerName: 'Ejercicio', minWidth: 100, cellClass: 'font-mono' },
-    { field: 'mes', headerName: 'Mes', minWidth: 110 },
-    {
-      field: 'fecha',
-      headerName: 'Fecha',
-      minWidth: 110,
-      valueFormatter: (params) => formatDate(params.value),
-    },
-    {
-      field: 'nro_comprobante',
-      headerName: 'Comprobante',
-      minWidth: 140,
-      cellClass: 'font-mono',
-    },
-    {
-      field: 'cta_cte',
-      headerName: HONORARIO_FIELD_LABELS.cta_cte,
-      minWidth: 130,
-      cellClass: 'font-mono',
-      valueFormatter: (params) => params.value ?? '—',
-    },
-    {
-      field: 'tipo',
-      headerName: 'Tipo',
-      minWidth: 150,
-      valueFormatter: (params) => mapTipo(params.value),
-    },
-    {
-      field: 'cuit',
-      headerName: 'CUIT',
-      minWidth: 140,
-      cellClass: 'font-mono',
-      valueFormatter: (params) => formatCuit(params.value),
-    },
-    { field: 'actividad', headerName: 'Actividad', minWidth: 180 },
-    { field: 'partida', headerName: 'Partida', minWidth: 110, cellClass: 'font-mono' },
-  ]
-
-  const moneyColumns = HONORARIO_MONETARY_FIELDS.map((field) => ({
-    field,
-    headerName: HONORARIO_FIELD_LABELS[field] ?? field,
-    type: 'numericColumn',
-    minWidth: 130,
+const HONORARIO_COLUMNS = [
+  {
+    field: 'ejercicio',
+    headerName: 'Ejercicio',
+    minWidth: 100,
     cellClass: 'font-mono',
-    valueFormatter: (params) => formatARS(params.value),
-  }))
-
-  const updatedAtColumn = {
-    field: 'updated_at',
-    headerName: HONORARIO_FIELD_LABELS.updated_at,
+    checkboxSelection: true,
+  },
+  { field: 'mes', headerName: 'Mes', minWidth: 100 },
+  { field: 'fecha', headerName: 'Fecha', minWidth: 110, valueFormatter: (p) => formatDate(p.value) },
+  { field: 'nro_comprobante', headerName: 'Comprobante', minWidth: 130, cellClass: 'font-mono' },
+  {
+    field: 'cta_cte',
+    headerName: HONORARIO_FIELD_LABELS.cta_cte,
+    minWidth: 120,
+    cellClass: 'font-mono',
+    valueFormatter: (p) => p.value ?? '—',
+  },
+  { field: 'tipo', headerName: 'Tipo', minWidth: 140, valueFormatter: (p) => mapTipo(p.value) },
+  {
+    field: 'importe_bruto',
+    headerName: 'Importe Bruto',
+    type: 'numericColumn',
     minWidth: 150,
-    valueFormatter: (params) => formatDateTime(params.value),
-  }
-
-  return [...textColumns, ...moneyColumns, updatedAtColumn]
-}
-
-const HONORARIO_COLUMNS = buildColumnDefs()
+    cellClass: 'font-mono',
+    valueFormatter: (p) => formatARS(p.value),
+  },
+]
 
 /**
- * Ejercicios que carga esta vista: el año en curso y el anterior.
- * Replica el filtro por defecto del SLAVE de escritorio (filtro de ejercicio
- * = año en curso); acá incluimos también el ejercicio anterior.
- * @returns {number[]}
+ * Grilla superior: agrupa por la carátula completa
+ * (ejercicio, mes, fecha, nro_comprobante, tipo, cta_cte) sumando importe_bruto.
+ * Los paneles de detalle usan `rowData` completo (con actividad/partida).
+ * @param {Array} rows filas agregadas de la API
+ * @returns {Array} filas agrupadas por carátula (orden preservado)
  */
-function getActiveExercises() {
-  const currentYear = new Date().getFullYear()
-  return [currentYear, currentYear - 1]
+function groupByCaratula(rows) {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = caratulaOf(row)
+    const current = groups.get(key)
+    if (current) {
+      current.importe_bruto += Number(row.importe_bruto) || 0
+    } else {
+      groups.set(key, { ...row, importe_bruto: Number(row.importe_bruto) || 0 })
+    }
+  }
+  return [...groups.values()]
 }
+
+/** Columnas de los paneles de detalle (formato estilo grilla). */
+const ACTIVIDAD_COLUMNS = [
+  { key: 'actividad', header: 'actividad' },
+  { key: 'partida', header: 'partida', mono: true },
+  { key: 'importe', header: 'importe', align: 'right', mono: true },
+]
+const RETENCION_COLUMNS = [
+  { key: 'codigo', header: 'codigo' },
+  { key: 'importe', header: 'importe', align: 'right', mono: true },
+]
+
+/** Clave de carátula del comprobante (grupo de cada fila agregada). */
+const caratulaOf = (row) =>
+  [row.ejercicio, row.mes, row.fecha, row.nro_comprobante, row.tipo, row.cta_cte ?? ''].join('|')
 
 function HonorariosPage() {
+  const [selectedExercises, setSelectedExercises] = useState(() => [new Date().getFullYear()])
   const [rowData, setRowData] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState(null)
-  const activeExercises = getActiveExercises()
+  const [selectedRow, setSelectedRow] = useState(null)
 
-  // Fetch inicial/reintento sin setState síncrono en el effect
-  // (las actualizaciones ocurren en callbacks de promesa — react-hooks/set-state-in-effect)
+  // Fetch sin setState síncrono en el effect (react-hooks/set-state-in-effect)
   const load = useCallback(() => {
-    const exercises = getActiveExercises()
-
-    // Dos requests en paralelo (ejercicio actual y anterior), filtro server-side
-    Promise.all(exercises.map((year) => getHonorarios(year)))
+    const exercises = selectedExercises
+    Promise.all(exercises.map((year) => getHonorariosAgregados(year)))
       .then((responses) => {
         const merged = dedupeRows(responses.flat())
         if (merged.length > 0) return merged
-        // Fallback: si `ejercicio` devolvió vacío (posible desajuste str/int
-        // interno de la API), traemos todo sin el parámetro y filtramos abajo.
-        return getHonorarios()
+        // Fallback: si `ejercicio` vino vacío (desajuste str/int), traer todo
+        return getHonorariosAgregados()
       })
       .then((rows) => {
-        // Doble seguridad: solo ejercicio actual y anterior
         const visible = (Array.isArray(rows) ? rows : []).filter((row) =>
           exercises.includes(Number(row.ejercicio)),
         )
-        // Orden del desktop: ejercicio desc, fecha desc, nro_comprobante asc
         setRowData(sortHonorarios(visible))
+        setSelectedRow(null)
         setErrorMessage(null)
       })
       .catch((error) => {
-        // La UI captura la excepción del servicio y la muestra (AGENTS.md §3)
         setRowData([])
+        setSelectedRow(null)
         setErrorMessage(error.message)
-        // Si es 401, App.jsx ya muestra el toast "Sesión expirada" (sin duplicar)
+        // Si es 401, App.jsx ya muestra "Sesión expirada" (sin duplicar)
         if (!error.sessionExpired) {
           toast.error(error.message, { duration: 6000 })
         }
@@ -131,17 +123,68 @@ function HonorariosPage() {
       .finally(() => {
         setLoading(false)
       })
-  }, [])
+  }, [selectedExercises])
 
   useEffect(() => {
     load()
   }, [load])
+
+  const handleExercisesChange = (nextExercises) => {
+    setSelectedExercises(nextExercises)
+    setLoading(true)
+    setErrorMessage(null)
+    setSelectedRow(null)
+  }
 
   const handleRetry = () => {
     setLoading(true)
     setErrorMessage(null)
     load()
   }
+
+  const handleSelectionChanged = (rows) => {
+    setSelectedRow(rows[0] ?? null)
+  }
+
+// Paneles de detalle según el comprobante seleccionado en la grilla
+  const detail = useMemo(() => {
+    if (!selectedRow) return { actividades: [], retenciones: [] }
+    const key = caratulaOf(selectedRow)
+    const group = rowData.filter((row) => caratulaOf(row) === key)
+
+    // Actividades + partidas agregadas del comprobante
+    const actividadMap = new Map()
+    for (const row of group) {
+      const mapKey = `${row.actividad}|${row.partida}`
+      const current = actividadMap.get(mapKey)
+      actividadMap.set(mapKey, {
+        actividad: row.actividad,
+        partida: row.partida,
+        importe:
+          (current?.importe ?? 0) + (Number(row.importe_bruto) || 0),
+      })
+    }
+    const actividades = [...actividadMap.values()]
+      .sort(
+        (a, b) =>
+          (a.actividad < b.actividad ? -1 : a.actividad > b.actividad ? 1 : 0) ||
+          (a.partida < b.partida ? -1 : a.partida > b.partida ? 1 : 0),
+      )
+      .map((item) => ({ ...item, importe: formatARS(item.importe) }))
+
+    // Retenciones por tipo del comprobante (solo las con importe)
+    const retenciones = RETENCION_FIELDS.map((field) => ({
+      codigo: HONORARIO_FIELD_LABELS[field] ?? field,
+      importe: group.reduce((sum, row) => sum + (Number(row[field]) || 0), 0),
+    }))
+      .filter((item) => item.importe !== 0)
+      .map((item) => ({ ...item, importe: formatARS(item.importe) }))
+
+    return { actividades, retenciones }
+  }, [rowData, selectedRow])
+
+  // Filas de la grilla superior: agrupadas por carátula con importe sumado
+  const gridRows = useMemo(() => groupByCaratula(rowData), [rowData])
 
   return (
     <div>
@@ -152,15 +195,21 @@ function HonorariosPage() {
         <div>
           <h1 className="text-xl font-semibold text-slave-text">Honorarios</h1>
           <p className="text-sm text-slave-text/60">
-            Carga presupuestaria ·{' '}
-            <code className="font-mono text-slave-link">GET /slave/honorarios</code> · Ejercicios{' '}
-            <span className="font-mono text-slave-text/80">{activeExercises.join(' / ')}</span>
+            Vista agregada ·{' '}
+            <code className="font-mono text-slave-link">GET /slave/honorarios/agregados</code>
           </p>
         </div>
         <span className="ml-auto rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
-          {loading ? 'Cargando…' : `${rowData.length} registros`}
+          {loading ? 'Cargando…' : `${gridRows.length} comprobantes`}
         </span>
       </header>
+
+      <ExerciseFilter
+        label="Elija los ejercicios a consultar"
+        selected={selectedExercises}
+        options={YEAR_OPTIONS}
+        onChange={handleExercisesChange}
+      />
 
       {errorMessage && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-slave-error/40 bg-slave-error/10 px-4 py-3 text-sm text-slave-error">
@@ -177,14 +226,47 @@ function HonorariosPage() {
         </div>
       )}
 
+      {/* Grilla principal (agregada) con selección de comprobante */}
       <DataTable
         columnDefs={HONORARIO_COLUMNS}
-        rowData={rowData}
+        rowData={gridRows}
         loading={loading}
-        fileName="honorarios.csv"
-        emptyMessage={`No hay honorarios en los ejercicios ${activeExercises.join(' / ')}.`}
-        height="560px"
+        fileName="honorarios_agregados.csv"
+        emptyMessage={`No hay datos en los ejercicios ${selectedExercises.join(' / ')}.`}
+        height="420px"
+        rowSelection={{ type: 'singleRow' }}
+        onSelectionChanged={handleSelectionChanged}
       />
+
+      {/* Paneles de detalle — SIEMPRE lado a lado (grid-cols-2 fijo, sin responsive) */}
+      <div className="mt-5 grid grid-cols-2 gap-4">
+        <section className="min-w-0">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-slave-text/70">
+            <Layers size={14} className="text-slave-accent" />
+            Retenciones por tipo
+          </h2>
+          <SummaryTable
+            columns={RETENCION_COLUMNS}
+            rows={detail.retenciones}
+            emptyMessage={
+              selectedRow
+                ? 'Este comprobante no tiene retenciones.'
+                : 'Seleccioná un comprobante en la grilla principal.'
+            }
+          />
+        </section>
+        <section className="min-w-0">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-slave-text/70">
+            <Layers size={14} className="text-slave-accent" />
+            Actividades / Partidas
+          </h2>
+          <SummaryTable
+            columns={ACTIVIDAD_COLUMNS}
+            rows={detail.actividades}
+            emptyMessage="Seleccioná un comprobante en la grilla principal."
+          />
+        </section>
+      </div>
     </div>
   )
 }
