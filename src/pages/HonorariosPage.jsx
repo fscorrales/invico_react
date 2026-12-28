@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { FileText, AlertTriangle, RefreshCw } from 'lucide-react'
 import { getHonorarios } from '../services/apiSlave.js'
+import { sortHonorarios } from '../utils/sorters.js'
+import { dedupeRows } from '../utils/collections.js'
 import DataTable from '../components/DataTable.jsx'
 import {
   HONORARIO_FIELD_LABELS,
@@ -77,17 +79,44 @@ const buildColumnDefs = () => {
 
 const HONORARIO_COLUMNS = buildColumnDefs()
 
+/**
+ * Ejercicios que carga esta vista: el año en curso y el anterior.
+ * Replica el filtro por defecto del SLAVE de escritorio (filtro de ejercicio
+ * = año en curso); acá incluimos también el ejercicio anterior.
+ * @returns {number[]}
+ */
+function getActiveExercises() {
+  const currentYear = new Date().getFullYear()
+  return [currentYear, currentYear - 1]
+}
+
 function HonorariosPage() {
   const [rowData, setRowData] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState(null)
+  const activeExercises = getActiveExercises()
 
   // Fetch inicial/reintento sin setState síncrono en el effect
   // (las actualizaciones ocurren en callbacks de promesa — react-hooks/set-state-in-effect)
   const load = useCallback(() => {
-    getHonorarios()
-      .then((data) => {
-        setRowData(Array.isArray(data) ? data : [])
+    const exercises = getActiveExercises()
+
+    // Dos requests en paralelo (ejercicio actual y anterior), filtro server-side
+    Promise.all(exercises.map((year) => getHonorarios(year)))
+      .then((responses) => {
+        const merged = dedupeRows(responses.flat())
+        if (merged.length > 0) return merged
+        // Fallback: si `ejercicio` devolvió vacío (posible desajuste str/int
+        // interno de la API), traemos todo sin el parámetro y filtramos abajo.
+        return getHonorarios()
+      })
+      .then((rows) => {
+        // Doble seguridad: solo ejercicio actual y anterior
+        const visible = (Array.isArray(rows) ? rows : []).filter((row) =>
+          exercises.includes(Number(row.ejercicio)),
+        )
+        // Orden del desktop: ejercicio desc, fecha desc, nro_comprobante asc
+        setRowData(sortHonorarios(visible))
         setErrorMessage(null)
       })
       .catch((error) => {
@@ -124,7 +153,8 @@ function HonorariosPage() {
           <h1 className="text-xl font-semibold text-slave-text">Honorarios</h1>
           <p className="text-sm text-slave-text/60">
             Carga presupuestaria ·{' '}
-            <code className="font-mono text-slave-link">GET /slave/honorarios</code>
+            <code className="font-mono text-slave-link">GET /slave/honorarios</code> · Ejercicios{' '}
+            <span className="font-mono text-slave-text/80">{activeExercises.join(' / ')}</span>
           </p>
         </div>
         <span className="ml-auto rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
@@ -152,7 +182,7 @@ function HonorariosPage() {
         rowData={rowData}
         loading={loading}
         fileName="honorarios.csv"
-        emptyMessage="No se encontraron registros de honorarios."
+        emptyMessage={`No hay honorarios en los ejercicios ${activeExercises.join(' / ')}.`}
         height="560px"
       />
     </div>

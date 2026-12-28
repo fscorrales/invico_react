@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Users, AlertTriangle, RefreshCw } from 'lucide-react'
 import { getFactureros } from '../services/apiSlave.js'
+import { sortFactureros } from '../utils/sorters.js'
 import DataTable from '../components/DataTable.jsx'
 import { formatCuit, formatDateTime } from '../utils/formatters.js'
 
@@ -35,7 +36,8 @@ function FacturerosPage() {
   const load = useCallback(() => {
     getFactureros()
       .then((data) => {
-        setRowData(Array.isArray(data) ? data : [])
+        // Orden del desktop: nombre_completo, actividad, partida (asc)
+        setRowData(sortFactureros(Array.isArray(data) ? data : []))
         setErrorMessage(null)
       })
       .catch((error) => {

@@ -129,16 +129,26 @@ async function request(config) {
 
 /**
  * GET /slave/factureros — Padrón completo de factureros.
+ * `limit: 0` = traer TODOS los registros (por defecto la API devuelve solo 100).
  * @returns {Promise<import('../models/slaveConstants.js').FactureroReport[]>}
  */
 export async function getFactureros() {
-  return request({ method: 'GET', url: '/slave/factureros' })
+  return request({ method: 'GET', url: '/slave/factureros', params: { limit: 0 } })
 }
 
 /**
  * GET /slave/honorarios — Carga presupuestaria de honorarios.
+ * `limit: 0` = traer TODOS los registros (por defecto la API devuelve solo 100).
+ * @param {number} [ejercicio] Ejercicio a filtrar — se envía como NÚMERO (int);
+ *   el OpenAPI lo declara `string`, pero en query string viajan igual
+ *   (`?ejercicio=2026`). Si la API devuelve vacío, la vista hace fallback
+ *   sin el parámetro y filtra en cliente.
  * @returns {Promise<import('../models/slaveConstants.js').HonorarioReport[]>}
  */
-export async function getHonorarios() {
-  return request({ method: 'GET', url: '/slave/honorarios' })
+export async function getHonorarios(ejercicio) {
+  const params = { limit: 0 }
+  if (ejercicio !== undefined && ejercicio !== null) {
+    params.ejercicio = ejercicio // int
+  }
+  return request({ method: 'GET', url: '/slave/honorarios', params })
 }
