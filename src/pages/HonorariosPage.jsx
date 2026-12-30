@@ -9,6 +9,7 @@ import ExerciseFilter from '../components/ExerciseFilter.jsx'
 import SummaryTable from '../components/SummaryTable.jsx'
 import {
   HONORARIO_FIELD_LABELS,
+  RETENCION_CODIGOS,
   RETENCION_FIELDS,
   mapTipo,
 } from '../models/slaveConstants.js'
@@ -16,6 +17,22 @@ import { formatARS, formatDate } from '../utils/formatters.js'
 
 /** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso). */
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, index) => new Date().getFullYear() - index)
+
+/**
+ * Selección de filas de la grilla superior — AG Grid v37 usa `mode` (NO `type`):
+ * con `{ type: ... }` el grid emite el error de validación 320 y desactiva
+ * toda la selección (sin checkboxes, sin click, sin `onSelectionChanged`).
+ * `enableClickSelection: 'enableSelection'` permite seleccionar haciendo click
+ * en la fila sin deseleccionar la única fila seleccionada.
+ * Referencia estable (módulo) para que el efecto de auto-selección de
+ * `DataTable` solo se ejecute al cambiar `rowData`, no en cada render.
+ * @type {Readonly<import('ag-grid-community').RowSelectionOptions>}
+ */
+const ROW_SELECTION = Object.freeze({
+  mode: 'singleRow',
+  checkboxes: true,
+  enableClickSelection: 'enableSelection',
+})
 
 /**
  * Columnas de la grilla principal — filas agregadas `HonorariosAgregado`
@@ -27,7 +44,6 @@ const HONORARIO_COLUMNS = [
     headerName: 'Ejercicio',
     minWidth: 100,
     cellClass: 'font-mono',
-    checkboxSelection: true,
   },
   { field: 'mes', headerName: 'Mes', minWidth: 100 },
   { field: 'fecha', headerName: 'Fecha', minWidth: 110, valueFormatter: (p) => formatDate(p.value) },
@@ -149,10 +165,11 @@ function HonorariosPage() {
 // Paneles de detalle según el comprobante seleccionado en la grilla
   const detail = useMemo(() => {
     if (!selectedRow) return { actividades: [], retenciones: [] }
-    const key = caratulaOf(selectedRow)
-    const group = rowData.filter((row) => caratulaOf(row) === key)
+    const comprobante = selectedRow.nro_comprobante
+    const group = rowData.filter((row) => row.nro_comprobante === comprobante)
 
-    // Actividades + partidas agregadas del comprobante
+    // Actividades + partidas agrupadas del nro_comprobante seleccionado,
+    // con la sumatoria de importe_bruto por agrupamiento.
     const actividadMap = new Map()
     for (const row of group) {
       const mapKey = `${row.actividad}|${row.partida}`
@@ -172,12 +189,19 @@ function HonorariosPage() {
       )
       .map((item) => ({ ...item, importe: formatARS(item.importe) }))
 
-    // Retenciones por tipo del comprobante (solo las con importe)
-    const retenciones = RETENCION_FIELDS.map((field) => ({
-      codigo: HONORARIO_FIELD_LABELS[field] ?? field,
-      importe: group.reduce((sum, row) => sum + (Number(row[field]) || 0), 0),
-    }))
-      .filter((item) => item.importe !== 0)
+    // Retenciones del comprobante agrupadas por código contable de SLAVE
+    // (mapeo del script Python `build_retenciones_payload`): primero las que
+    // tienen código (iibb→101, sellos→102, …) y después las que no.
+    const orderedFields = [
+      ...Object.keys(RETENCION_CODIGOS),
+      ...RETENCION_FIELDS.filter((field) => !Object.hasOwn(RETENCION_CODIGOS, field)),
+    ]
+    const retenciones = orderedFields
+      .map((field) => ({
+        codigo: RETENCION_CODIGOS[field] ?? HONORARIO_FIELD_LABELS[field] ?? field,
+        importe: group.reduce((sum, row) => sum + (Number(row[field]) || 0), 0),
+      }))
+      .filter((item) => item.importe > 0)
       .map((item) => ({ ...item, importe: formatARS(item.importe) }))
 
     return { actividades, retenciones }
@@ -234,27 +258,12 @@ function HonorariosPage() {
         fileName="honorarios_agregados.csv"
         emptyMessage={`No hay datos en los ejercicios ${selectedExercises.join(' / ')}.`}
         height="420px"
-        rowSelection={{ type: 'singleRow' }}
+        rowSelection={ROW_SELECTION}
         onSelectionChanged={handleSelectionChanged}
       />
 
       {/* Paneles de detalle — SIEMPRE lado a lado (grid-cols-2 fijo, sin responsive) */}
       <div className="mt-5 grid grid-cols-2 gap-4">
-        <section className="min-w-0">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-slave-text/70">
-            <Layers size={14} className="text-slave-accent" />
-            Retenciones por tipo
-          </h2>
-          <SummaryTable
-            columns={RETENCION_COLUMNS}
-            rows={detail.retenciones}
-            emptyMessage={
-              selectedRow
-                ? 'Este comprobante no tiene retenciones.'
-                : 'Seleccioná un comprobante en la grilla principal.'
-            }
-          />
-        </section>
         <section className="min-w-0">
           <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-slave-text/70">
             <Layers size={14} className="text-slave-accent" />
@@ -264,6 +273,21 @@ function HonorariosPage() {
             columns={ACTIVIDAD_COLUMNS}
             rows={detail.actividades}
             emptyMessage="Seleccioná un comprobante en la grilla principal."
+          />
+        </section>
+        <section className="min-w-0">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-medium text-slave-text/70">
+            <Layers size={14} className="text-slave-accent" />
+            Retenciones por código
+          </h2>
+          <SummaryTable
+            columns={RETENCION_COLUMNS}
+            rows={detail.retenciones}
+            emptyMessage={
+              selectedRow
+                ? 'Este comprobante no tiene retenciones.'
+                : 'Seleccioná un comprobante en la grilla principal.'
+            }
           />
         </section>
       </div>

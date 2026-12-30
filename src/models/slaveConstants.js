@@ -121,6 +121,23 @@ export const RETENCION_FIELDS = Object.freeze([
   'embargo',
 ])
 
+/**
+ * Mapeo campo de retención → código contable de SLAVE
+ * (equivalente al script Python `build_retenciones_payload`).
+ * El orden de declaración define el orden de presentación en el panel;
+ * los campos sin código (otras_retenciones, anticipo, mutual) se muestran
+ * después, identificados por su etiqueta.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const RETENCION_CODIGOS = Object.freeze({
+  iibb: '101',
+  sellos: '102',
+  lp: '104',
+  embargo: '255',
+  descuento: '341',
+  seguro: '413',
+})
+
 /** Etiquetas legibles de los campos de HonorarioReport (grillas, CSV, formularios). */
 export const HONORARIO_FIELD_LABELS = Object.freeze({
   ejercicio: 'Ejercicio',
