@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { FileText, AlertTriangle, RefreshCw, Layers } from 'lucide-react'
-import { getHonorariosAgregados } from '../services/apiSlave.js'
+import { FileText, AlertTriangle, RefreshCw, Layers, Upload } from 'lucide-react'
+import { getHonorariosAgregados, getFactureros, postHonorarios } from '../services/apiSlave.js'
 import { sortHonorarios } from '../utils/sorters.js'
 import { dedupeRows } from '../utils/collections.js'
 import DataTable from '../components/DataTable.jsx'
 import ExerciseFilter from '../components/ExerciseFilter.jsx'
 import SummaryTable from '../components/SummaryTable.jsx'
+import CsvImporterModal from '../components/CsvImporterModal.jsx'
 import {
+  FIELD_PATTERNS,
   HONORARIO_FIELD_LABELS,
   RETENCION_CODIGOS,
   RETENCION_FIELDS,
+  TIPO_MAP,
   mapTipo,
 } from '../models/slaveConstants.js'
-import { formatARS, formatDate } from '../utils/formatters.js'
+import {
+  construirPayloadHonorarios,
+  mergeInformeConFactureros,
+  processInformePorDestino,
+} from '../utils/informePorDestino.js'
+import { formatARS, formatDate, formatCuit } from '../utils/formatters.js'
 
 /** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso y el anterior). */
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, index) => new Date().getFullYear() - index)
@@ -33,6 +41,88 @@ const ROW_SELECTION = Object.freeze({
   checkboxes: true,
   enableClickSelection: 'enableSelection',
 })
+
+/**
+ * Campos manuales globales (carátula) del comprobante de honorarios.
+ * Se inyectan en TODAS las líneas del CSV antes del `POST`.
+ * `ejercicio`, `mes`, `fecha` y `nro_comprobante` son los pedidos en la
+ * Fase 3; `tipo` y `cta_cte` se agregan porque `HonorarioReport` los exige.
+ */
+const HONORARIO_GLOBAL_FIELDS = [
+  {
+    name: 'ejercicio',
+    label: 'Ejercicio',
+    type: 'number',
+    required: true,
+    placeholder: '2026',
+    help: '4 dígitos.',
+    defaultValue: String(new Date().getFullYear()),
+  },
+  {
+    name: 'mes',
+    label: 'Mes',
+    type: 'text',
+    required: true,
+    placeholder: '11/2026',
+    help: 'Formato MM/YYYY.',
+    defaultValue: `${String(new Date().getMonth() + 1).padStart(2, '0')}/${new Date().getFullYear()}`,
+  },
+  {
+    name: 'fecha',
+    label: 'Fecha del comprobante',
+    type: 'date',
+    required: true,
+    help: 'Se envía como datetime.',
+    defaultValue: new Date().toISOString().slice(0, 10),
+  },
+  {
+    name: 'nroComprobante',
+    label: 'Nro. Comprobante',
+    type: 'text',
+    required: true,
+    placeholder: '00123/26',
+    help: 'Formato 00000/aa.',
+  },
+  {
+    name: 'tipo',
+    label: 'Tipo de comprobante',
+    type: 'select',
+    required: true,
+    options: Object.keys(TIPO_MAP),
+    defaultValue: 'Honorarios',
+  },
+  {
+    name: 'ctaCte',
+    label: 'Cuenta Corriente',
+    type: 'text',
+    required: false,
+    placeholder: '130832-05',
+    help: 'Opcional.',
+  },
+]
+
+/** El CSV del informe NO tiene fila de encabezado: son arrays posicionales. */
+const HONORARIO_CSV_OPTIONS = { header: false, skipEmptyLines: true }
+
+/** Columnas de la vista previa del importador (formato de salida del POST). */
+const HONORARIO_PREVIEW_COLUMNS = [
+  { key: 'nombre_completo', label: 'Proveedor' },
+  { key: 'cuit', label: 'CUIT', format: formatCuit },
+  { key: 'actividad', label: 'Actividad' },
+  { key: 'partida', label: 'Partida' },
+  { key: 'importe_bruto', label: 'Importe Bruto', format: formatARS },
+  { key: 'sellos', label: 'Sellos', format: formatARS },
+  { key: 'lp', label: 'L. Pago', format: formatARS },
+  { key: 'iibb', label: 'IB', format: formatARS },
+  { key: 'seguro', label: 'Seguro', format: formatARS },
+  { key: 'descuento', label: 'Descuento', format: formatARS },
+]
+
+/** Acorta una lista de nombres para los mensajes de la vista previa. */
+function resumirNombres(nombres, limite = 8) {
+  if (nombres.length <= limite) return nombres.join(', ')
+  return `${nombres.slice(0, limite).join(', ')}… (+${nombres.length - limite})`
+}
 
 /**
  * Columnas de la grilla principal — filas agregadas `HonorariosAgregado`
@@ -146,6 +236,105 @@ function HonorariosPage() {
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState(null)
   const [selectedRow, setSelectedRow] = useState(null)
+  const [showImport, setShowImport] = useState(false)
+
+  // Padrón de factureros cacheado durante una sesión de importación:
+  // el merge se recalcula en cada cambio de los campos globales.
+  const padronCacheRef = useRef(null)
+
+  const handleOpenImport = () => {
+    // Padrón fresco en cada apertura (pudo haberse editado en Factureros).
+    padronCacheRef.current = null
+    setShowImport(true)
+  }
+
+  /**
+   * Construye el lote a enviar + la vista previa, validando la carátula,
+   * el formato del reporte y el cruce con el padrón de factureros.
+   * Si hay errores, NO se arma ningún registro (gate: no se envía nada).
+   *
+   * @param {unknown[][]} rawRows Filas crudas del CSV (arrays posicionales).
+   * @param {Object} globals Valores de los campos manuales globales.
+   * @returns {Promise<{records: Array<Object>, preview: Object|null, warnings: string[], errors: string[]}>}
+   */
+  const buildBatch = useCallback(async (rawRows, globals) => {
+    const warnings = []
+    const errors = []
+
+    // ── 1. Validación de la carátula (campos manuales globales) ──
+    if (!FIELD_PATTERNS.ejercicio.test(String(globals.ejercicio ?? ''))) {
+      errors.push('El Ejercicio debe tener 4 dígitos (ej. 2026).')
+    }
+    if (!FIELD_PATTERNS.mes.test(String(globals.mes ?? ''))) {
+      errors.push('El Mes debe tener el formato MM/YYYY (ej. 11/2026).')
+    }
+    if (!globals.fecha) {
+      errors.push('Debe indicar la Fecha del comprobante.')
+    }
+    if (!FIELD_PATTERNS.comprobante.test(String(globals.nroComprobante ?? ''))) {
+      errors.push('El Nro. de Comprobante debe tener el formato 00000/aa (ej. 00123/26).')
+    }
+    if (!globals.tipo) {
+      errors.push('Debe indicar el Tipo de comprobante.')
+    }
+
+    // ── 2. Parseo del reporte (título + mapeo posicional) ──
+    const procesado = processInformePorDestino(rawRows)
+    if (procesado.error) {
+      errors.push(procesado.error)
+    } else {
+      warnings.push(...procesado.advertencias)
+    }
+
+    if (errors.length > 0) {
+      return { records: [], preview: null, warnings, errors }
+    }
+
+    // ── 3. Padrón de factureros (cacheado por sesión de importación) ──
+    if (padronCacheRef.current === null) {
+      const padron = await getFactureros()
+      padronCacheRef.current = Array.isArray(padron) ? padron : []
+    }
+
+    // ── 4. Cruce por nombre normalizado + gate de agentes faltantes ──
+    const { merged, sinMatch, incompletos } = mergeInformeConFactureros(
+      procesado.registros,
+      padronCacheRef.current,
+    )
+
+    if (sinMatch.length > 0) {
+      errors.push(
+        `${sinMatch.length} agente(s) NO figuran en el padrón de factureros. ` +
+          `Deben darse de alta antes de continuar: ${resumirNombres(sinMatch)}`,
+      )
+    }
+    if (incompletos.length > 0) {
+      errors.push(
+        `${incompletos.length} agente(s) figuran incompletos (falta CUIT, Actividad o Partida). ` +
+          `Deben completarse antes de continuar: ${resumirNombres(incompletos)}`,
+      )
+    }
+    if (errors.length > 0) {
+      return { records: [], preview: null, warnings, errors }
+    }
+
+    // ── 5. Inyección de la carátula en cada línea ──
+    const records = construirPayloadHonorarios(merged, {
+      ejercicio: globals.ejercicio,
+      mes: globals.mes,
+      fecha: globals.fecha,
+      nroComprobante: globals.nroComprobante,
+      tipo: globals.tipo,
+      ctaCte: globals.ctaCte,
+    })
+
+    return {
+      records,
+      preview: { columns: HONORARIO_PREVIEW_COLUMNS, rows: records },
+      warnings,
+      errors,
+    }
+  }, [])
 
   // Fetch sin setState síncrono en el effect (react-hooks/set-state-in-effect)
   const load = useCallback(() => {
@@ -193,6 +382,20 @@ function HonorariosPage() {
   const handleRetry = () => {
     setLoading(true)
     setErrorMessage(null)
+    load()
+  }
+
+  /**
+   * Envía el lote al Back y recarga la grilla.
+   * `POST /slave/honorarios/add_many/{nro}` reemplaza SOLAMENTE las líneas
+   * de ese comprobante.
+   *
+   * Sin `useCallback` a propósito: React Compiler preserva mejor la
+   * memoización de `load` cuando ésta no aparece como dependencia.
+   * El modal sólo lo invoca en el click de confirmación (no está en effects).
+   */
+  const submitBatch = async (records, globals) => {
+    await postHonorarios(globals.nroComprobante, records)
     load()
   }
 
@@ -261,9 +464,19 @@ function HonorariosPage() {
             <code className="font-mono text-slave-link">GET /slave/honorarios/agregados</code>
           </p>
         </div>
-        <span className="ml-auto rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
-          {loading ? 'Cargando…' : `${gridRows.length} comprobantes`}
-        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenImport}
+            className="flex items-center gap-2 rounded-md border border-slave-accent/50 bg-slave-accent/10 px-3 py-1.5 text-sm font-medium text-slave-accent transition-colors hover:bg-slave-accent/20"
+          >
+            <Upload size={15} />
+            Importar CSV
+          </button>
+          <span className="rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
+            {loading ? 'Cargando…' : `${gridRows.length} comprobantes`}
+          </span>
+        </div>
       </header>
 
       <ExerciseFilter
@@ -329,6 +542,25 @@ function HonorariosPage() {
           />
         </section>
       </div>
+
+      {/* Importador CSV del informe por destino (Fase 3) */}
+      {showImport && (
+        <CsvImporterModal
+          onClose={() => setShowImport(false)}
+          title="Importar CSV · Honorarios"
+          description="Cargá el CSV del informe “Resumen de Pagos por Destino”. Los campos de la carátula se aplican a todas las líneas."
+          endpointLabel="POST /slave/honorarios/add_many/{nro_comprobante}"
+          globalFields={HONORARIO_GLOBAL_FIELDS}
+          csvOptions={HONORARIO_CSV_OPTIONS}
+          fileHint="Exportado del Sistema de Gestión Financiera en el menú “Informes / Por Destino”."
+          buildBatch={buildBatch}
+          submitBatch={submitBatch}
+          successMessage={(records, globals) =>
+            `Comprobante ${globals.nroComprobante}: ${records.length} línea(s) cargada(s).`
+          }
+          submitLabel="Enviar comprobante"
+        />
+      )}
     </div>
   )
 }

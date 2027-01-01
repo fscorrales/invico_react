@@ -93,6 +93,64 @@ export const EMPTY_HONORARIO = Object.freeze({
   embargo: 0,
   updated_at: '',
 })
+/**
+ * Estructura del reporte legado "Resumen de Pagos por Destino"
+ * (equivalente JS de `process_informe_por_destino()` en
+ * `slave_streamlit/services/process_df.py`).
+ *
+ * El CSV crudo NO tiene fila de encabezado: cada línea repite metadatos
+ * (0..9), los encabezados (10..26), los datos del registro (27..40) y el
+ * bloque de totales (41..52). Los índices son POSICIONALES (0-based).
+ *
+ * Salverdades verificadas empíricamente sobre el reporte real:
+ *  - La posición 34 es `IB` y la 40 es el NETO A PAGAR
+ *    (`Monto - (32 + 33 + 34 + 38 + 39) == pos40` en todas las filas).
+ *  - `mutual` y `embargo` no existen en el reporte -> `0.0`.
+ * @type {Readonly<Record<string, number>>}
+ */
+export const INFORME_COLUMNAS = Object.freeze({
+  nombre_completo: 28, // Proveedor
+  importe_bruto: 31, // Monto Imponible
+  sellos: 32, // Sellos
+  lp: 33, // L. Pago
+  iibb: 34, // IB
+  otras_retenciones: 36, // O. Ret.
+  anticipo: 37, // Antic.
+  seguro: 38, // Seguro
+  descuento: 39, // Desc.
+})
+
+/** Campos de `HonorarioReport` sin contraparte en el reporte -> `0.0`. */
+export const INFORME_CAMPOS_SIN_DATO = Object.freeze(['mutual', 'embargo'])
+
+/** Título que identifica al reporte esperado (posición 1 de cada fila). */
+export const INFORME_TITULO_ESPERADO = 'Resumen de Pagos por Destino'
+
+/** Partida fija que aplica el Back según el tipo de comprobante. */
+export const PARTIDA_HONORARIOS = '399'
+export const PARTIDA_NOTIFICACIONES = '315'
+
+/**
+ * Expresiones regulares de validación de campos (heredadas del modal
+ * Streamlit `modal_precarizado` / `modal_honorarios`).
+ * @type {Readonly<Record<string, RegExp>>}
+ */
+export const FIELD_PATTERNS = Object.freeze({
+  // Actividad / estructura presupuestaria: 4 grupos de 2 dígitos (00-00-00-00)
+  actividad: /^\d{2}-\d{2}-\d{2}-\d{2}$/,
+  // Partida presupuestaria: exactamente 3 dígitos
+  partida: /^\d{3}$/,
+  // CUIT: 11 dígitos sin guiones
+  cuit: /^\d{11}$/,
+  // Nro de comprobante completo: "00000/aa"
+  comprobante: /^\d{5}\/\d{2}$/,
+  // Mes en formato "%m/%Y" (ej. "11/2026")
+  mes: /^(0[1-9]|1[0-2])\/\d{4}$/,
+  // Ejercicio: 4 dígitos
+  ejercicio: /^\d{4}$/,
+})
+
+/** Campos numéricos de HonorarioReport que deben formatearse como moneda ARS. */
 
 /** Campos numéricos de HonorarioReport que deben formatearse como moneda ARS. */
 export const HONORARIO_MONETARY_FIELDS = Object.freeze([

@@ -119,6 +119,13 @@ async function request(config) {
     }
     // preserve-caught-error: se conserva la causa original para debugging
     const wrapped = new Error(buildErrorMessage(error), { cause: error })
+    // Metadatos para que la UI pueda mostrar un bloque desplegable con el
+    // detalle crudo (ej. listado de validación 422 de Pydantic).
+    wrapped.status = error.response?.status ?? null
+    const rawDetail = error.response?.data?.detail
+    if (rawDetail !== undefined && rawDetail !== null) {
+      wrapped.validationDetail = Array.isArray(rawDetail) ? rawDetail : formatValidationDetail(rawDetail)
+    }
     if (error.sessionExpired) {
       // Marca para que la UI evite un toast duplicado (ya lo dispara App.jsx)
       wrapped.sessionExpired = true
@@ -167,4 +174,123 @@ export async function getHonorarios(ejercicio) {
     params.ejercicio = ejercicio // int
   }
   return request({ method: 'GET', url: '/slave/honorarios', params })
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MUTACIONES (Fase 3 — importación masiva y edición manual)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Método HTTP para actualizar la `estructura` de un facturero.
+ * Fácil de ajustar: cambiar a `'PATCH'` si el backend lo expone así.
+ * @type {'PUT'|'PATCH'}
+ */
+const FACTURERO_UPDATE_METHOD = 'PUT'
+
+/**
+ * Plantilla de path para actualizar un facturero por su `id` de MongoDB.
+ * Se resuelve con `encodeURIComponent(id)`; `{id}` se reemplaza tal cual.
+ * @type {string}
+ */
+const FACTURERO_UPDATE_PATH = '/slave/factureros/update_one/{id}'
+
+/**
+ * Plantilla de path para el alta masiva de honorarios de UN comprobante.
+ * El Back reemplaza únicamente las líneas de ese `nro_comprobante`
+ * (`delete_filter` por comprobante), sin tocar el resto del ejercicio.
+ * @type {string}
+ */
+const HONORARIOS_ADD_MANY_PATH = '/slave/honorarios/add_many/{nro_comprobante}'
+
+/**
+ * POST /slave/factureros — Alta/reescritura masiva del padrón desde CSV.
+ *
+ * ⚠️ El Back (`FacturerosService.add_many`) sincroniza con `delete_filter={}`,
+ * lo que equivale a **`delete_all()` + inserción**: el lote REEMPLAZA por
+ * completo la colección `factureros`. La UI debe advertirlo antes de enviar.
+ *
+ * @param {import('../models/slaveConstants.js').FacturerosReport[]} data Lote de registros.
+ * @returns {Promise<Object>} Resumen `RouteReturnSchema` (added/deleted/errors).
+ */
+export async function postFactureros(data) {
+  return request({ method: 'POST', url: '/slave/factureros', data })
+}
+
+/**
+ * POST /slave/factureros/add_one — Alta individual de UN facturero.
+ * A diferencia de {@link postFactureros}, NO toca el resto del padrón.
+ *
+ * @param {import('../models/slaveConstants.js').FacturerosReport} record
+ * @returns {Promise<Object>} El documento creado.
+ */
+export async function addFacturero(record) {
+  return request({ method: 'POST', url: '/slave/factureros/add_one', data: record })
+}
+
+/**
+ * POST /slave/honorarios/add_many/{nro_comprobante} — Envía el lote de líneas
+ * de UN comprobante de honorarios.
+ *
+ * El path lleva el `nro_comprobante` (se codifica con `encodeURIComponent` para
+ * que el `/` de `"00123/26"` viaje seguro); el Back borra sólo las líneas de ese
+ * comprobante y las reinserta, dejando intactos los demás comprobantes.
+ *
+ * @param {string} nroComprobante Comprobante completo `"00000/aa"`.
+ * @param {import('../models/slaveConstants.js').HonorariosReport[]} records Lote de líneas.
+ * @returns {Promise<Object>} Resumen `RouteReturnSchema`.
+ */
+export async function postHonorarios(nroComprobante, records) {
+  const url = HONORARIOS_ADD_MANY_PATH.replace(
+    '{nro_comprobante}',
+    encodeURIComponent(nroComprobante),
+  )
+  return request({ method: 'POST', url, data: records })
+}
+
+/**
+ * PUT /slave/factureros/update_one/{id} — Actualiza un facturero existente
+ * (típicamente la `estructura` presupuestaria: `actividad` / `partida`).
+ *
+ * El Back aplica un cerrojo optimista: `payload.updated_at` DEBE coincidir con
+ * el valor persistido, o la API responde `409`. Por eso el caller debe enviar
+ * el `updated_at` tal como lo devolvió el GET.
+ *
+ * @param {string} id `_id` de MongoDB del registro (NO el CUIT).
+ * @param {import('../models/slaveConstants.js').FacturerosReport} payload
+ *   Debe incluir `nombre_completo`, `actividad`, `partida` y el `updated_at` original.
+ * @returns {Promise<Object>} El documento actualizado.
+ */
+export async function updateFacturero(id, payload) {
+  const url = FACTURERO_UPDATE_PATH.replace('{id}', encodeURIComponent(id))
+  return request({ method: FACTURERO_UPDATE_METHOD, url, data: payload })
+}
+
+/**
+ * DELETE /slave/factureros/delete_one/{id} — Elimina UN facturero del padrón.
+ * Operación irreversible (Back: `FacturerosService.delete_one`).
+ *
+ * @param {string} id `_id` de MongoDB del registro (NO el CUIT).
+ * @returns {Promise<Object>} El documento eliminado.
+ */
+export async function deleteFacturero(id) {
+  const url = '/slave/factureros/delete_one/{id}'.replace('{id}', encodeURIComponent(id))
+  return request({ method: 'DELETE', url })
+}
+
+/**
+ * GET /slave/factureros/actividades — Valores únicos de `actividad`,
+ * para poblar el combo "Escriba o elija una Actividad" del modal.
+ * @returns {Promise<string[]>}
+ */
+export async function getActividades() {
+  return request({ method: 'GET', url: '/slave/factureros/actividades' })
+}
+
+/**
+ * GET /slave/factureros/partidas — Valores únicos de `partida`,
+ * para poblar el combo "Escriba o elija una Partida" del modal.
+ * @returns {Promise<string[]>}
+ */
+export async function getPartidas() {
+  return request({ method: 'GET', url: '/slave/factureros/partidas' })
 }
