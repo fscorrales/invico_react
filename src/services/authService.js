@@ -16,6 +16,9 @@ export const LOGIN_ENDPOINT = '/auth/login'
 /** Clave del token de acceso en sessionStorage. */
 export const TOKEN_STORAGE_KEY = 'zeus_token'
 
+/** Clave del nombre de usuario logueado en sessionStorage. */
+export const USERNAME_STORAGE_KEY = 'zeus_username'
+
 /** Nombre del evento de Browser disparado cuando la sesión queda inválida (401). */
 export const SESSION_EXPIRED_EVENT = 'slave:session-expired'
 
@@ -34,12 +37,54 @@ export function isAuthenticated() {
 }
 
 /**
+ * Lee el payload de un JWT (segmento middle) y lo parsea como JSON.
+ * @param {string} token
+ * @returns {object|null} payload decodificado o null si el token no es un JWT válido
+ */
+function decodeJwtPayload(token) {
+  try {
+    const base64Url = token.split('.')[1]
+    if (!base64Url) return null
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((character) => `%${`00${character.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join(''),
+    )
+    return JSON.parse(jsonPayload)
+  } catch {
+    // Token no JWT o payload corrupto: se ignora y se usa el fallback.
+    return null
+  }
+}
+
+/**
+ * Nombre del usuario logueado.
+ * Prioriza el username guardado en el login; si no existe (p. ej. sesión
+ * iniciada antes de este cambio), intenta el claim `sub`/`username` del JWT.
+ * @returns {string|null} nombre de usuario o null si no hay sesión identificada
+ */
+export function getUsername() {
+  const stored = sessionStorage.getItem(USERNAME_STORAGE_KEY)
+  if (stored) return stored
+
+  const token = getToken()
+  if (!token) return null
+
+  const payload = decodeJwtPayload(token)
+  const fromToken = payload?.sub ?? payload?.username ?? null
+  return typeof fromToken === 'string' && fromToken.trim() ? fromToken : null
+}
+
+/**
  * Elimina el token de la sesión.
  * @returns {boolean} true si había un token (para evitar eventos duplicados)
  */
 export function logout() {
   const hadToken = Boolean(getToken())
   sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+  sessionStorage.removeItem(USERNAME_STORAGE_KEY)
   return hadToken
 }
 
@@ -126,6 +171,7 @@ export async function login(username, password) {
     }
 
     sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
+    sessionStorage.setItem(USERNAME_STORAGE_KEY, username)
     return token
   } catch (error) {
     // Propagación de errores (AGENTS.md §3): sin catches vacíos.

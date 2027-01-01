@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useState } from 'react'
+import { getUsername } from '../services/authService.js'
 
 const SLAVE_SUBMENU = [
   { id: 'factureros', label: 'Padrón de Factureros', icon: Users },
@@ -38,6 +39,7 @@ function ComingSoonBadge() {
 
 export default function Sidebar({ collapsed, onToggle, activeView, onNavigate, onLogout }) {
   const [slaveOpen, setSlaveOpen] = useState(true)
+  const username = getUsername()
 
   const handleSlaveClick = () => {
     // En modo contraído, el click expande el sidebar y despliega el acordeón
@@ -212,7 +214,9 @@ export default function Sidebar({ collapsed, onToggle, activeView, onNavigate, o
       {/* Footer: info + cerrar sesión */}
       <div className="shrink-0 border-t border-slave-border p-2">
         {!collapsed && (
-          <p className="px-3 pb-2 pt-1 text-[11px] text-slave-text/40">Suite INVICO · Fase 1</p>
+          <p className="truncate px-3 pb-2 pt-1 text-[11px] text-slave-text/40">
+            Suite INVICO · {username ?? 'Usuario'}
+          </p>
         )}
         {collapsed ? (
           <CollapsedTooltip label="Cerrar sesión">
