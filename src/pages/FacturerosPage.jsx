@@ -22,6 +22,8 @@ const FACTURERO_COLUMNS = [
     field: 'updated_at',
     headerName: 'Actualizado',
     minWidth: 150,
+    // Oculta por defecto: se muestra desde el botón "Columnas" de DataTable
+    hide: true,
     valueFormatter: (params) => formatDateTime(params.value),
   },
 ]
