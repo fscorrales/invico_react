@@ -15,7 +15,7 @@ import {
 } from '../models/slaveConstants.js'
 import { formatARS, formatDate } from '../utils/formatters.js'
 
-/** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso). */
+/** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso y el anterior). */
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, index) => new Date().getFullYear() - index)
 
 /**
@@ -42,27 +42,61 @@ const HONORARIO_COLUMNS = [
   {
     field: 'ejercicio',
     headerName: 'Ejercicio',
-    minWidth: 100,
+    minWidth: 70,
+    flex: 1,
     cellClass: 'font-mono',
   },
-  { field: 'mes', headerName: 'Mes', minWidth: 100 },
-  { field: 'fecha', headerName: 'Fecha', minWidth: 110, valueFormatter: (p) => formatDate(p.value) },
-  { field: 'nro_comprobante', headerName: 'Comprobante', minWidth: 130, cellClass: 'font-mono' },
+  {
+    field: 'mes',
+    headerName: 'Mes',
+    minWidth: 80,
+    flex: 1,
+    // Oculta por defecto: se muestra desde el botón "Columnas" de DataTable
+    hide: true,
+  },
+  {
+    field: 'fecha',
+    headerName: 'Fecha',
+    minWidth: 100,
+    flex: 1,
+    valueFormatter: (p) => formatDate(p.value),
+  },
+  {
+    field: 'nro_comprobante',
+    headerName: 'Comprobante',
+    minWidth: 100,
+    flex: 1,
+    cellClass: 'font-mono',
+    tooltipField: 'nro_comprobante',
+  },
   {
     field: 'cta_cte',
     headerName: HONORARIO_FIELD_LABELS.cta_cte,
-    minWidth: 120,
+    minWidth: 90,
+    flex: 1,
+    // Oculta por defecto: se muestra desde el botón "Columnas" de DataTable
+    hide: true,
     cellClass: 'font-mono',
     valueFormatter: (p) => p.value ?? '—',
+    tooltipField: 'cta_cte',
   },
-  { field: 'tipo', headerName: 'Tipo', minWidth: 140, valueFormatter: (p) => mapTipo(p.value) },
+  {
+    field: 'tipo',
+    headerName: 'Tipo',
+    minWidth: 110,
+    flex: 1,
+    valueFormatter: (p) => mapTipo(p.value),
+    tooltipValueGetter: (p) => mapTipo(p.value),
+  },
   {
     field: 'importe_bruto',
     headerName: 'Importe Bruto',
     type: 'numericColumn',
-    minWidth: 150,
+    minWidth: 120,
+    flex: 1,
     cellClass: 'font-mono',
     valueFormatter: (p) => formatARS(p.value),
+    tooltipValueGetter: (p) => formatARS(p.value),
   },
 ]
 
@@ -103,7 +137,11 @@ const caratulaOf = (row) =>
   [row.ejercicio, row.mes, row.fecha, row.nro_comprobante, row.tipo, row.cta_cte ?? ''].join('|')
 
 function HonorariosPage() {
-  const [selectedExercises, setSelectedExercises] = useState(() => [new Date().getFullYear()])
+  // Por defecto: año en curso + anterior (ej. 2027 y 2026)
+  const [selectedExercises, setSelectedExercises] = useState(() => {
+    const currentYear = new Date().getFullYear()
+    return [currentYear, currentYear - 1]
+  })
   const [rowData, setRowData] = useState([])
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState(null)

@@ -3,7 +3,8 @@ import { ChevronDown, X, Check } from 'lucide-react'
 
 /**
  * Filtro multi-ejercicio estilo SLAVE desktop (chips púrpuras + desplegable).
- * Por defecto trae el año en curso; no permite quedarse sin selección.
+ * Los ejercicios por defecto los define la página que lo renderiza;
+ * no permite quedarse sin selección.
  */
 export default function ExerciseFilter({ selected, options, onChange, label }) {
   const [open, setOpen] = useState(false)
