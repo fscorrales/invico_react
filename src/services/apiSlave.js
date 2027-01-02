@@ -294,3 +294,22 @@ export async function getActividades() {
 export async function getPartidas() {
   return request({ method: 'GET', url: '/slave/factureros/partidas' })
 }
+
+/**
+ * DELETE /slave/honorarios/delete_many/{nro_comprobante} — Elimina TODAS las
+ * líneas de UN comprobante de honorarios (Back:
+ * `HonorariosService.delete_many_by_nro_comprobante`).
+ *
+ * El `nro_comprobante` lleva `/` (`"00123/26"`), por eso se codifica con
+ * `encodeURIComponent`; la ruta lo declara como `{nro_comprobante:path}`.
+ *
+ * @param {string} nroComprobante Comprobante completo `"00000/aa"`.
+ * @returns {Promise<Object>} Resumen `RouteReturnSchema`.
+ */
+export async function deleteHonorariosComprobante(nroComprobante) {
+  const url = '/slave/honorarios/delete_many/{nro_comprobante}'.replace(
+    '{nro_comprobante}',
+    encodeURIComponent(nroComprobante),
+  )
+  return request({ method: 'DELETE', url })
+}

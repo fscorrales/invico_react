@@ -1,10 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { FileText, AlertTriangle, RefreshCw, Layers, Upload } from 'lucide-react'
-import { getHonorariosAgregados, getFactureros, postHonorarios } from '../services/apiSlave.js'
+import {
+  FileText,
+  AlertTriangle,
+  RefreshCw,
+  Layers,
+  Save,
+  PenLine,
+  Trash2,
+  FileSpreadsheet,
+} from 'lucide-react'
+import {
+  deleteHonorariosComprobante,
+  getFactureros,
+  getHonorariosAgregados,
+  postHonorarios,
+} from '../services/apiSlave.js'
 import { sortHonorarios } from '../utils/sorters.js'
 import { dedupeRows } from '../utils/collections.js'
 import DataTable from '../components/DataTable.jsx'
+import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import ExerciseFilter from '../components/ExerciseFilter.jsx'
 import SummaryTable from '../components/SummaryTable.jsx'
 import CsvImporterModal from '../components/CsvImporterModal.jsx'
@@ -237,15 +252,39 @@ function HonorariosPage() {
   const [errorMessage, setErrorMessage] = useState(null)
   const [selectedRow, setSelectedRow] = useState(null)
   const [showImport, setShowImport] = useState(false)
+  const [showDelete, setShowDelete] = useState(false)
 
   // Padrón de factureros cacheado durante una sesión de importación:
   // el merge se recalcula en cada cambio de los campos globales.
   const padronCacheRef = useRef(null)
 
-  const handleOpenImport = () => {
+  /** Abre el importador CSV (mismo flujo que el botón "Importar CSV"). */
+  const handleAdd = () => {
     // Padrón fresco en cada apertura (pudo haberse editado en Factureros).
     padronCacheRef.current = null
     setShowImport(true)
+  }
+
+  /** Todavía sin implementar. */
+  const handleEdit = () => {
+    toast('Próximamente: edición del comprobante seleccionado.', { icon: '🚧' })
+  }
+
+  const handleDelete = () => {
+    if (!selectedRow) {
+      toast.error('Seleccioná un comprobante en la grilla para eliminar.')
+      return
+    }
+    if (!selectedRow.nro_comprobante) {
+      toast.error('El comprobante seleccionado no tiene número.')
+      return
+    }
+    setShowDelete(true)
+  }
+
+  /** Todavía sin implementar. */
+  const handleGenerateXlsx = () => {
+    toast('Próximamente: exportación del comprobante a .xlsx.', { icon: '🚧' })
   }
 
   /**
@@ -399,6 +438,18 @@ function HonorariosPage() {
     load()
   }
 
+  /**
+   * DELETE /slave/honorarios/delete_many/{nro} — borra TODAS las líneas del
+   * comprobante seleccionado y recarga la grilla.
+   * Los errores se propagan al ConfirmDialog (AGENTS.md §3).
+   */
+  const handleConfirmDelete = async () => {
+    await deleteHonorariosComprobante(selectedRow.nro_comprobante)
+    toast.success(`Comprobante ${selectedRow.nro_comprobante} eliminado.`)
+    setShowDelete(false)
+    load()
+  }
+
   const handleSelectionChanged = (rows) => {
     setSelectedRow(rows[0] ?? null)
   }
@@ -464,19 +515,9 @@ function HonorariosPage() {
             <code className="font-mono text-slave-link">GET /slave/honorarios/agregados</code>
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenImport}
-            className="flex items-center gap-2 rounded-md border border-slave-accent/50 bg-slave-accent/10 px-3 py-1.5 text-sm font-medium text-slave-accent transition-colors hover:bg-slave-accent/20"
-          >
-            <Upload size={15} />
-            Importar CSV
-          </button>
-          <span className="rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
-            {loading ? 'Cargando…' : `${gridRows.length} comprobantes`}
-          </span>
-        </div>
+        <span className="ml-auto rounded-full border border-slave-accent/40 bg-slave-accent/10 px-3 py-1 text-xs font-semibold text-slave-accent">
+          {loading ? 'Cargando…' : `${gridRows.length} comprobantes`}
+        </span>
       </header>
 
       <ExerciseFilter
@@ -512,6 +553,42 @@ function HonorariosPage() {
         rowSelection={ROW_SELECTION}
         onSelectionChanged={handleSelectionChanged}
       />
+
+      {/* ── Acciones (entre la grilla y los paneles de detalle) ─────── */}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={handleAdd}
+          className="flex min-w-[140px] items-center justify-center gap-2 rounded-md bg-slave-accent px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-slave-accent-hover"
+        >
+          <Save size={15} />
+          Agregar
+        </button>
+        <button
+          type="button"
+          onClick={handleEdit}
+          className="flex min-w-[140px] items-center justify-center gap-2 rounded-md border border-slave-border bg-slave-surface px-5 py-2 text-sm text-slave-text/80 transition-colors hover:border-slave-accent hover:text-slave-text"
+        >
+          <PenLine size={15} className="text-slave-warning" />
+          Editar
+        </button>
+        <button
+          type="button"
+          onClick={handleDelete}
+          className="flex min-w-[140px] items-center justify-center gap-2 rounded-md border border-slave-border bg-slave-surface px-5 py-2 text-sm text-slave-text/80 transition-colors hover:border-slave-error hover:text-slave-error"
+        >
+          <Trash2 size={15} />
+          Eliminar
+        </button>
+        <button
+          type="button"
+          onClick={handleGenerateXlsx}
+          className="flex min-w-[140px] items-center justify-center gap-2 rounded-md border border-slave-accent/50 bg-slave-accent/10 px-5 py-2 text-sm font-medium text-slave-accent transition-colors hover:bg-slave-accent/20"
+        >
+          <FileSpreadsheet size={15} />
+          Generar .xlsx
+        </button>
+      </div>
 
       {/* Paneles de detalle — SIEMPRE lado a lado (grid-cols-2 fijo, sin responsive) */}
       <div className="mt-5 grid grid-cols-2 gap-4">
@@ -559,6 +636,16 @@ function HonorariosPage() {
             `Comprobante ${globals.nroComprobante}: ${records.length} línea(s) cargada(s).`
           }
           submitLabel="Enviar comprobante"
+        />
+      )}
+
+      {/* Confirmación de eliminación (reutilizable en toda la APP) */}
+      {showDelete && selectedRow && (
+        <ConfirmDialog
+          recordLabel={selectedRow.nro_comprobante}
+          message="Se eliminarán todas las líneas de este comprobante. Esta acción es permanente y no se puede deshacer."
+          onConfirm={handleConfirmDelete}
+          onClose={() => setShowDelete(false)}
         />
       )}
     </div>
