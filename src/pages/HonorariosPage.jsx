@@ -36,7 +36,14 @@ import {
   mergeInformeConFactureros,
   processInformePorDestino,
 } from '../utils/informePorDestino.js'
-import { formatARS, formatDate, formatCuit } from '../utils/formatters.js'
+import {
+  componerNroComprobante,
+  formatAnio,
+  formatARS,
+  formatDate,
+  formatCuit,
+  formatMesAnio,
+} from '../utils/formatters.js'
 
 /** Opciones del filtro: últimos 10 ejercicios (por defecto, el año en curso y el anterior). */
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, index) => new Date().getFullYear() - index)
@@ -58,30 +65,13 @@ const ROW_SELECTION = Object.freeze({
 })
 
 /**
- * Campos manuales globales (carátula) del comprobante de honorarios.
- * Se inyectan en TODAS las líneas del CSV antes del `POST`.
- * `ejercicio`, `mes`, `fecha` y `nro_comprobante` son los pedidos en la
- * Fase 3; `tipo` y `cta_cte` se agregan porque `HonorarioReport` los exige.
+ * Campos globales (carátula) del comprobante de honorarios.
+ *
+ * El usuario carga SOLO: fecha, número de comprobante (base, sin formato),
+ * cuenta corriente y tipo. `ejercicio`, `mes` y `nro_comprobante` completo
+ * son DERIVADOS (`hidden`) y el modal los muestra en una línea de resumen.
  */
 const HONORARIO_GLOBAL_FIELDS = [
-  {
-    name: 'ejercicio',
-    label: 'Ejercicio',
-    type: 'number',
-    required: true,
-    placeholder: '2026',
-    help: '4 dígitos.',
-    defaultValue: String(new Date().getFullYear()),
-  },
-  {
-    name: 'mes',
-    label: 'Mes',
-    type: 'text',
-    required: true,
-    placeholder: '11/2026',
-    help: 'Formato MM/YYYY.',
-    defaultValue: `${String(new Date().getMonth() + 1).padStart(2, '0')}/${new Date().getFullYear()}`,
-  },
   {
     name: 'fecha',
     label: 'Fecha del comprobante',
@@ -91,12 +81,23 @@ const HONORARIO_GLOBAL_FIELDS = [
     defaultValue: new Date().toISOString().slice(0, 10),
   },
   {
-    name: 'nroComprobante',
-    label: 'Nro. Comprobante',
+    name: 'nroBase',
+    label: 'Nro. de comprobante',
     type: 'text',
     required: true,
-    placeholder: '00123/26',
-    help: 'Formato 00000/aa.',
+    placeholder: '2333',
+    help: 'Solo el número, sin formato (ej. 2333).',
+    // Se descarta todo lo que no sea dígito mientras se tipea.
+    sanitize: (value) => String(value).replace(/\D/g, ''),
+  },
+  {
+    name: 'ctaCte',
+    label: 'Cuenta Corriente',
+    type: 'text',
+    required: true,
+    placeholder: '130832005',
+    defaultValue: '130832005',
+    help: 'Obligatoria.',
   },
   {
     name: 'tipo',
@@ -106,13 +107,24 @@ const HONORARIO_GLOBAL_FIELDS = [
     options: Object.keys(TIPO_MAP),
     defaultValue: 'Honorarios',
   },
+  // ── Autogenerados: se muestran en la línea de resumen del modal ──
   {
-    name: 'ctaCte',
-    label: 'Cuenta Corriente',
-    type: 'text',
-    required: false,
-    placeholder: '130832-05',
-    help: 'Opcional.',
+    name: 'ejercicio',
+    label: 'Ejercicio',
+    hidden: true,
+    derive: (globals) => formatAnio(globals.fecha),
+  },
+  {
+    name: 'mes',
+    label: 'Mes',
+    hidden: true,
+    derive: (globals) => formatMesAnio(globals.fecha),
+  },
+  {
+    name: 'nroComprobante',
+    label: 'Nro. comprobante',
+    hidden: true,
+    derive: (globals) => componerNroComprobante(globals.nroBase, globals.fecha),
   },
 ]
 
@@ -132,6 +144,14 @@ const HONORARIO_PREVIEW_COLUMNS = [
   { key: 'seguro', label: 'Seguro', format: formatARS },
   { key: 'descuento', label: 'Descuento', format: formatARS },
 ]
+
+/**
+ * Totales de control que muestra la vista previa del importador, para que
+ * quien carga pueda verificar el lote contra el comprobante físico.
+ */
+const HONORARIO_PREVIEW_TOTALS = Object.freeze([
+  { key: 'importe_bruto', label: 'Total importe bruto', format: formatARS },
+])
 
 /** Acorta una lista de nombres para los mensajes de la vista previa. */
 function resumirNombres(nombres, limite = 8) {
@@ -300,18 +320,29 @@ function HonorariosPage() {
     const warnings = []
     const errors = []
 
-    // ── 1. Validación de la carátula (campos manuales globales) ──
-    if (!FIELD_PATTERNS.ejercicio.test(String(globals.ejercicio ?? ''))) {
-      errors.push('El Ejercicio debe tener 4 dígitos (ej. 2026).')
-    }
-    if (!FIELD_PATTERNS.mes.test(String(globals.mes ?? ''))) {
-      errors.push('El Mes debe tener el formato MM/YYYY (ej. 11/2026).')
-    }
+    // ── 1. Validación de la carátula ──
     if (!globals.fecha) {
       errors.push('Debe indicar la Fecha del comprobante.')
+    } else if (
+      !FIELD_PATTERNS.ejercicio.test(String(globals.ejercicio ?? '')) ||
+      !FIELD_PATTERNS.mes.test(String(globals.mes ?? ''))
+    ) {
+      errors.push('No se pudieron derivar Ejercicio y Mes desde la Fecha del comprobante.')
     }
-    if (!FIELD_PATTERNS.comprobante.test(String(globals.nroComprobante ?? ''))) {
-      errors.push('El Nro. de Comprobante debe tener el formato 00000/aa (ej. 00123/26).')
+
+    const nroBase = String(globals.nroBase ?? '').trim()
+    if (nroBase === '') {
+      errors.push('Debe indicar el Nro. de comprobante.')
+    } else if (!/^\d+$/.test(nroBase)) {
+      errors.push('El Nro. de comprobante debe contener solo dígitos (ej. 2333).')
+    } else if (nroBase.length > 5) {
+      errors.push('El Nro. de comprobante no puede superar los 5 dígitos.')
+    } else if (!FIELD_PATTERNS.comprobante.test(String(globals.nroComprobante ?? ''))) {
+      errors.push('No se pudo componer el Nro. de comprobante (formato 00000/aa).')
+    }
+
+    if (!String(globals.ctaCte ?? '').trim()) {
+      errors.push('Debe indicar la Cuenta Corriente (obligatoria).')
     }
     if (!globals.tipo) {
       errors.push('Debe indicar el Tipo de comprobante.')
@@ -630,6 +661,7 @@ function HonorariosPage() {
           globalFields={HONORARIO_GLOBAL_FIELDS}
           csvOptions={HONORARIO_CSV_OPTIONS}
           fileHint="Exportado del Sistema de Gestión Financiera en el menú “Informes / Por Destino”."
+          previewTotals={HONORARIO_PREVIEW_TOTALS}
           buildBatch={buildBatch}
           submitBatch={submitBatch}
           successMessage={(records, globals) =>

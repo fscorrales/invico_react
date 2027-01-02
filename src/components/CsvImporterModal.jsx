@@ -14,7 +14,7 @@
  * El dominio (mapeo de columnas, merge con padrón, validaciones) vive en las
  * páginas vía `buildBatch`; las llamadas HTTP en `src/services/apiSlave.js`.
  */
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import Papa from 'papaparse'
 import toast from 'react-hot-toast'
 import { AlertTriangle, ChevronDown, FileUp, Loader2, Upload, X } from 'lucide-react'
@@ -38,11 +38,24 @@ async function decodeCsvFile(file) {
   }
 }
 
-/** Estado inicial de los campos globales a partir de su definición. */
+/** Default estable para `globalFields` (evita crear un array nuevo en cada render). */
+const EMPTY_GLOBAL_FIELDS = Object.freeze([])
+
+/**
+ * Estado inicial de los campos globales: primero los editables y después
+ * los derivados (`field.derive`), calculados sobre el resultado.
+ * @param {Array<Object>} fields
+ * @returns {Record<string, string>}
+ */
 function buildInitialGlobals(fields) {
   const values = {}
   for (const field of fields) {
     values[field.name] = field.defaultValue ?? ''
+  }
+  for (const field of fields) {
+    if (typeof field.derive === 'function') {
+      values[field.name] = field.derive(values)
+    }
   }
   return values
 }
@@ -58,10 +71,11 @@ export default function CsvImporterModal({
   title,
   description,
   endpointLabel,
-  globalFields = [],
+  globalFields = EMPTY_GLOBAL_FIELDS,
   csvOptions = {},
   fileHint,
   destructiveNote,
+  previewTotals = [],
   buildBatch,
   submitBatch,
   successMessage,
@@ -119,12 +133,29 @@ export default function CsvImporterModal({
   }, [rawRows, globals, meta, buildBatch])
 
   const missingGlobals = globalFields.filter(
-    (field) => field.required && String(globals[field.name] ?? '').trim() === '',
+    (field) =>
+      field.required &&
+      // Los campos derivados no se "completan" a mano: los resuelve `derive`.
+      typeof field.derive !== 'function' &&
+      String(globals[field.name] ?? '').trim() === '',
   )
+
+  // Editables -> grilla de inputs. `hidden` -> línea de resumen autogenerada.
+  const visibleFields = globalFields.filter((field) => !field.hidden)
+  const summaryFields = globalFields.filter((field) => field.hidden)
 
   const warnings = [...parseWarnings, ...(batch?.warnings ?? [])]
   const errors = batch?.errors ?? []
   const recordCount = batch?.records?.length ?? 0
+
+  // Totales de control (ej. importe bruto) sobre TODOS los registros del lote.
+  const totals = previewTotals.map((field) => ({
+    ...field,
+    value: (batch?.records ?? []).reduce(
+      (sum, record) => sum + (Number(record[field.key]) || 0),
+      0,
+    ),
+  }))
   const canSubmit =
     !building &&
     !parsing &&
@@ -170,7 +201,21 @@ export default function CsvImporterModal({
   }
 
   const handleGlobalChange = (name, value) => {
-    setGlobals((previous) => ({ ...previous, [name]: value }))
+    const definition = globalFields.find((field) => field.name === name)
+    // Saneo opcional del valor mientras se tipea (ej. solo dígitos).
+    const clean =
+      typeof definition?.sanitize === 'function' ? definition.sanitize(value) : value
+    setGlobals((previous) => {
+      const next = { ...previous, [name]: clean }
+      // Los campos derivados se recalculan en el propio handler (sin effects
+      // ni memoización → sin riesgo de bucles con React Compiler).
+      for (const field of globalFields) {
+        if (typeof field.derive === 'function') {
+          next[field.name] = field.derive(next)
+        }
+      }
+      return next
+    })
   }
 
   const handleSubmit = async () => {
@@ -242,13 +287,13 @@ export default function CsvImporterModal({
           )}
 
           {/* ── Paso 1 · Campos manuales globales ────────────────────── */}
-          {globalFields.length > 0 && (
+          {(visibleFields.length > 0 || summaryFields.length > 0) && (
             <section>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slave-text/50">
                 1 · Campos manuales globales
               </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {globalFields.map((field) => {
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {visibleFields.map((field) => {
                   const isMissing = missingGlobals.some((item) => item.name === field.name)
                   const inputId = `csv-global-${field.name}`
                   return (
@@ -280,7 +325,13 @@ export default function CsvImporterModal({
                           value={globals[field.name]}
                           onChange={(event) => handleGlobalChange(field.name, event.target.value)}
                           placeholder={field.placeholder}
-                          className="w-full rounded-md border border-slave-border bg-slave-bg px-3 py-2 text-sm text-slave-text placeholder:text-slave-text/40 focus:border-slave-accent focus:outline-none"
+                          readOnly={Boolean(field.readOnly)}
+                          title={field.readOnly ? String(globals[field.name] ?? '') : undefined}
+                          className={
+                            field.readOnly
+                              ? 'w-full cursor-default rounded-md border border-slave-border bg-slave-bg px-3 py-2 font-mono text-sm text-slave-text/70'
+                              : 'w-full rounded-md border border-slave-border bg-slave-bg px-3 py-2 text-sm text-slave-text placeholder:text-slave-text/40 focus:border-slave-accent focus:outline-none'
+                          }
                         />
                       )}
                       {field.help && (
@@ -293,6 +344,21 @@ export default function CsvImporterModal({
                   )
                 })}
               </div>
+
+              {/* Datos autogenerados (ejercicio · mes · nro completo) */}
+              {summaryFields.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-slave-border bg-slave-bg px-3 py-2">
+                  {summaryFields.map((field, index) => (
+                    <Fragment key={field.name}>
+                      {index > 0 && <span className="text-slave-text/30">·</span>}
+                      <span className="text-sm text-slave-text/60">{field.label}:</span>
+                      <code className="rounded bg-slave-surface px-1.5 py-0.5 font-mono text-xs font-semibold text-slave-accent">
+                        {String(globals[field.name] ?? '') || '—'}
+                      </code>
+                    </Fragment>
+                  ))}
+                </div>
+              )}
             </section>
           )}
           {/* ── Paso 2 · Archivo CSV ─────────────────────────────────── */}
@@ -337,6 +403,23 @@ export default function CsvImporterModal({
                   {building ? 'Procesando…' : `${recordCount} registros detectados`}
                 </span>
               </div>
+
+              {/* Totales de control para verificar contra el comprobante físico */}
+              {totals.length > 0 && recordCount > 0 && !building && (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {totals.map((total) => (
+                    <div
+                      key={total.key}
+                      className="flex items-center gap-2.5 rounded-md border border-slave-accent/40 bg-slave-accent/10 px-3 py-2"
+                    >
+                      <span className="text-xs text-slave-text/60">{total.label}</span>
+                      <span className="font-mono text-sm font-semibold text-slave-accent">
+                        {total.format ? total.format(total.value) : total.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {warnings.length > 0 && (
                 <ul className="mb-2 space-y-1">
